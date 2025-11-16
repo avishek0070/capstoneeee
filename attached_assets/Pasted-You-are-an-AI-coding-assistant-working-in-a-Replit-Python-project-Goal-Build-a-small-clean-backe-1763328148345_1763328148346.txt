@@ -1,0 +1,412 @@
+You are an AI coding assistant working in a Replit Python project.
+
+Goal:
+Build a small, clean backend API (FastAPI) for a Punjab crop-yield dashboard using pre-trained ML models and CSV data I already have. The backend must support:
+- User signup + login (email/password)
+- Authenticated prediction endpoints
+- MSP + fertilizer trend + district metadata
+
+### Tech stack & structure
+
+Use:
+- Python 3
+- FastAPI
+- Uvicorn
+- pandas, numpy
+- joblib
+- requests or httpx (for future weather API; initial version can just return lat/lon)
+- SQLAlchemy + SQLite for users
+- passlib[bcrypt] for password hashing
+- python-jose or equivalent for JWT tokens
+
+Create this structure:
+
+- main.py                      # FastAPI app (all endpoints)
+- models/
+    rice_model.pkl
+    rice_metadata.json
+    wheat_model.pkl
+    wheat_metadata.json
+    maize_model.pkl
+    maize_metadata.json
+    barley_model.pkl
+    barley_metadata.json
+- data/
+    master_rice_wheat_data.csv
+    icrisat_16.csv             # this is "ICRISAT-District Level Data (16).csv"
+- config/
+    districts.json
+    msp.json
+- db.py                        # SQLAlchemy session + engine
+- auth.py                      # auth helpers (hashing, JWT, dependencies)
+
+You do NOT retrain any models. You must load the existing .pkl models and metadata.
+
+---
+
+### 1. Files and how to use them
+
+#### 1.1 Models & metadata (./models)
+
+There are 4 trained models + JSON metadata:
+
+- Rice:
+  - models/rice_model.pkl
+  - models/rice_metadata.json
+    - Contains:
+      - "feature_names": list of feature column names in the exact order expected by the model
+      - "target": "RICE YIELD (Kg per ha)"
+    - Model is a plain sklearn regressor (no pipeline).
+
+- Wheat:
+  - models/wheat_model.pkl
+  - models/wheat_metadata.json
+    - Contains:
+      - "target": "WHEAT YIELD (Kg per ha)"
+      - "features_numeric": list of numeric features
+      - "features_categorical": ["District", "Year", "Is_Sandy_Soil"]
+    - Pickle is a full sklearn Pipeline (preprocessor + Ridge).
+
+- Maize:
+  - models/maize_model.pkl
+  - models/maize_metadata.json
+    - "target": "MAIZE YIELD (Kg per ha)"
+    - "features_numeric": ["MAIZE AREA (1000 ha)", "MAIZE HARVEST PRICE (Rs per Quintal)", "Rain_x_Irrigation_Maize"]
+    - "features_categorical": ["SOIL_TYPE_PRIMARY", "Dist Name", "Year"]
+
+- Barley:
+  - models/barley_model.pkl
+  - models/barley_metadata.json
+    - "target": "BARLEY YIELD (Kg per ha)"
+    - "features_numeric": ["BARLEY AREA (1000 ha)", "BARLEY HARVEST PRICE (Rs per Quintal)", "Rain_x_Irrigation_Barley"]
+    - "features_categorical": ["SOIL_TYPE_PRIMARY", "Dist Name", "Year"]
+
+For v1 dashboard:
+- Focus on Rice + Wheat.
+- Keep Maize + Barley prediction endpoints simple (accept raw feature values).
+
+#### 1.2 master_rice_wheat_data.csv (./data)
+
+File: `data/master_rice_wheat_data.csv`
+
+Properties:
+- Punjab district-level yearly data for both rice and wheat.
+- Columns include (relevant subset):
+  - "Year" (int)
+  - "District" (string)
+  - "RICE YIELD (Kg per ha)"
+  - "WHEAT YIELD (Kg per ha)"
+  - "Tmean_1" .. "Tmean_12"
+  - Rainfall metrics (e.g. "FEBRUARY RAINFALL (Millimeters)", "MARCH RAINFALL (Millimeters)", etc.)
+  - "TOTAL KHARIF CONSUMPTION (tons)"
+  - "TOTAL RABI CONSUMPTION (tons)"
+  - "TUBE WELLS AREA (1000 ha)"
+  - "Heat_Stress_Days_Mar"
+  - "Is_Sandy_Soil"
+  - "Heat_x_TubeWells"
+  - "FERT_KHARIF_LAG"
+
+Rules:
+- Load this file once at startup as `df_rw`.
+- For predictions, use only years **2011–2024** (per user instruction). Filter df_rw accordingly.
+- Rice model:
+  - Use `rice_metadata["feature_names"]` to know which columns to pull (e.g. "FERT_KHARIF_LAG", "Tmean_7", "Tmean_8", "Tmean_9").
+- Wheat model:
+  - Uses `features_numeric` + `features_categorical` from wheat_metadata.
+
+Engineered columns for wheat (if the columns are NOT present directly in df_rw, compute them):
+
+- `Heat_Intensity_Mar`:
+  - If both "Heat_Stress_Days_Mar" and "Tmean_3" exist:
+    - Heat_Intensity_Mar = Heat_Stress_Days_Mar * Tmean_3
+  - Else default to 0.
+
+- `Late_Water`:
+  - If "FEBRUARY RAINFALL (Millimeters)", "MARCH RAINFALL (Millimeters)", "TUBE WELLS AREA (1000 ha)" exist:
+    - Late_Water = FEB_RAIN + MARCH_RAIN + 0.1 * TUBE_WELLS
+  - Else default to 0.
+
+- `Fertilizer_Uptake`:
+  - If "TOTAL RABI CONSUMPTION (tons)" and "NDVI_mean" exist:
+    - Fertilizer_Uptake = TOTAL_RABI * NDVI_mean
+  - If NDVI_mean missing:
+    - assume NDVI_mean = 1.0 for all rows.
+
+Also:
+- Cast "Year" to string before passing to the wheat pipeline (because OHE expects categorical).
+- If "Is_Sandy_Soil" missing for a row, fill with "0" as string.
+
+When building an inference row:
+- Select row from df_rw with:
+  - District == requested district
+  - Year = requested year (or latest available ≤ 2024 if year not passed).
+- Build a DataFrame with exactly the columns required by the model.
+
+#### 1.3 icrisat_16.csv (./data)
+
+File: `data/icrisat_16.csv` (this is “ICRISAT-District Level Data (16).csv”).
+
+Purpose here: **fertilizer trend only**, not for prediction.
+
+Rules:
+- For trend:
+  - Use years **2006–2017** to show that fertilizer use increased.
+  - Choose an appropriate fertilizer-related column (e.g., "TOTAL CONSUMPTION (tons)" or equivalent aggregate).
+  - Compute yearly total/average over districts.
+  - Return as list: `[{"year": 2006, "value": ...}, ..., {"year": 2017, "value": ...}]`.
+
+- For “recent context” (optional):
+  - For 2011–2024, if data exists, use that.
+  - For years beyond the last observed, assume fertilizer usage is equal to the average of the last 3 observed years.
+  - This assumption must be clearly commented in code.
+
+#### 1.4 District metadata (config/districts.json)
+
+Create `config/districts.json` with:
+
+[
+  {"district": "Amritsar", "lat": 31.6340, "lon": 74.8723},
+  {"district": "Barnala", "lat": 30.3740, "lon": 75.5480},
+  {"district": "Bathinda", "lat": 30.2100, "lon": 74.9455},
+  {"district": "Faridkot", "lat": 30.6760, "lon": 74.7553},
+  {"district": "Fatehgarh Sahib", "lat": 30.6450, "lon": 76.3842},
+  {"district": "Fazilka", "lat": 30.4030, "lon": 74.0280},
+  {"district": "Ferozepur", "lat": 30.9330, "lon": 74.6225},
+  {"district": "Gurdaspur", "lat": 32.0420, "lon": 75.4050},
+  {"district": "Hoshiarpur", "lat": 31.5320, "lon": 75.9120},
+  {"district": "Jalandhar", "lat": 31.3260, "lon": 75.5760},
+  {"district": "Kapurthala", "lat": 31.3790, "lon": 75.3820},
+  {"district": "Ludhiana", "lat": 30.9010, "lon": 75.8573},
+  {"district": "Malerkotla", "lat": 30.5160, "lon": 75.8900},
+  {"district": "Mansa", "lat": 29.9990, "lon": 75.4000},
+  {"district": "Moga", "lat": 30.8160, "lon": 75.1740},
+  {"district": "Mohali (SAS Nagar)", "lat": 30.7046, "lon": 76.7179},
+  {"district": "Muktsar Sahib", "lat": 30.4760, "lon": 74.5160},
+  {"district": "Pathankot", "lat": 32.2730, "lon": 75.6520},
+  {"district": "Patiala", "lat": 30.3398, "lon": 76.3869},
+  {"district": "Rupnagar (Ropar)", "lat": 30.9680, "lon": 76.5270},
+  {"district": "Sangrur", "lat": 30.2450, "lon": 75.8420},
+  {"district": "Shaheed Bhagat Singh Nagar (Nawanshahr)", "lat": 31.1240, "lon": 76.1180},
+  {"district": "Tarn Taran", "lat": 31.4510, "lon": 74.9270}
+]
+
+Use it to:
+- Serve /districts endpoint.
+- Give lat/lon to frontend (weather can be added later).
+
+#### 1.5 MSP data (config/msp.json)
+
+Create `config/msp.json`:
+
+{
+  "paddy": [
+    {"year": "2018-2019", "msp": 1750},
+    {"year": "2019-2020", "msp": 1815},
+    {"year": "2020-2021", "msp": 1868},
+    {"year": "2021-2022", "msp": 1940},
+    {"year": "2022-2023", "msp": 2040},
+    {"year": "2023-2024", "msp": 2183}
+  ],
+  "wheat": [
+    {"year": "2018-2019", "msp": 1840},
+    {"year": "2019-2020", "msp": 1925},
+    {"year": "2020-2021", "msp": 1975},
+    {"year": "2021-2022", "msp": 2015},
+    {"year": "2022-2023", "msp": 2125},
+    {"year": "2023-2024", "msp": 2275}
+  ],
+  "maize": [
+    {"year": "2018-2019", "msp": 1700},
+    {"year": "2019-2020", "msp": 1760},
+    {"year": "2020-2021", "msp": 1850},
+    {"year": "2021-2022", "msp": 1870},
+    {"year": "2022-2023", "msp": 1962},
+    {"year": "2023-2024", "msp": 2090}
+  ],
+  "barley": [
+    {"year": "2018-2019", "msp": 1440},
+    {"year": "2019-2020", "msp": 1525},
+    {"year": "2020-2021", "msp": 1600},
+    {"year": "2021-2022", "msp": 1635},
+    {"year": "2022-2023", "msp": 1735},
+    {"year": "2023-2024", "msp": 1850}
+  ]
+}
+
+MSP logic:
+- Endpoint will allow optional `year` query.
+- If year given and present, use that.
+- If year not present, fall back to closest previous year.
+- If no year given, return latest entry for that crop.
+
+---
+
+### 2. Auth: Signup & Login
+
+Implement **basic email/password auth**.
+
+#### 2.1 Database (SQLite + SQLAlchemy)
+
+Create `db.py`:
+- Use SQLite file: `users.db`.
+- Define User model with SQLAlchemy:
+  - id (int, primary key)
+  - name (string)
+  - email (string, unique)
+  - password_hash (string)
+  - created_at (datetime)
+- Provide:
+  - `Base`, `engine`, `SessionLocal`.
+  - `get_db()` dependency for FastAPI.
+
+#### 2.2 Password hashing
+
+Create `auth.py`:
+- Use passlib’s `CryptContext` with bcrypt.
+- Helper functions:
+  - `hash_password(plain_password) -> str`
+  - `verify_password(plain_password, hashed_password) -> bool`
+
+#### 2.3 JWT handling
+
+In `auth.py`:
+- Use python-jose (jose.jwt).
+- Define:
+  - `SECRET_KEY` (hardcode a value for now in code, but make it a constant).
+  - `ALGORITHM = "HS256"`
+  - `ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24` (1 day is fine).
+- Helper functions:
+  - `create_access_token(data: dict, expires_delta: timedelta | None)`
+  - `get_current_user` FastAPI dependency:
+    - Extract Bearer token from `Authorization` header.
+    - Decode JWT.
+    - Get email from token data, fetch user from DB.
+    - Raise HTTP 401 if invalid.
+
+#### 2.4 Signup & Login endpoints
+
+In `main.py` (or a router):
+
+- `POST /auth/signup`
+  - Request body (Pydantic model):
+    - name: str
+    - email: EmailStr
+    - password: str (plain text from client)
+  - Flow:
+    - Check if email already exists → 400 if yes.
+    - Hash the password.
+    - Create and store user in DB.
+    - Return basic user info (id, name, email).
+
+- `POST /auth/login`
+  - Request body:
+    - email: EmailStr
+    - password: str
+  - Flow:
+    - Fetch user by email.
+    - Verify password via verify_password.
+    - If invalid → 401.
+    - If valid → create JWT token with `sub=email`.
+    - Return:
+      - access_token
+      - token_type: "bearer"
+      - user info
+
+Use OAuth2PasswordBearer for token extraction (`tokenUrl="/auth/login"`).
+
+Protected endpoints (e.g. predictions) should require `current_user: User = Depends(get_current_user)`.
+
+---
+
+### 3. FastAPI behavior and endpoints
+
+Implement `main.py`:
+
+- Load models + metadata + CSVs + JSON at startup.
+- Connect to SQLite via `db.py`.
+- Include auth logic from `auth.py`.
+
+Endpoints:
+
+1. `GET /health`
+   - Returns `{ "status": "ok" }`.
+
+2. `POST /auth/signup` (public)
+3. `POST /auth/login` (public)
+
+4. `GET /districts` (public)
+   - Returns list from districts.json.
+
+5. `GET /msp/{crop}` (public)
+   - Path: crop in ["paddy", "wheat", "maize", "barley"].
+   - Query: `year` optional string.
+   - Implements MSP logic described earlier.
+
+6. `GET /fertilizer/trend` (public)
+   - Uses icrisat_16.csv.
+   - Returns fertilizer trend 2006–2017.
+   - Optionally adds assumptions text.
+
+7. `POST /predict/rice` (AUTH REQUIRED)
+   - Dependencies: `current_user: User = Depends(get_current_user)`.
+   - Request body:
+     - district: str
+     - area: float
+     - year: int (optional)
+   - Behavior:
+     - Use df_rw filtered year>=2011.
+     - Resolve year to use (exact or latest ≤ 2024).
+     - Build row based on rice_metadata["feature_names"].
+     - Call rice_model.predict.
+     - Predicted yield is per ha (kg/ha or as-is; include units in response field name).
+     - Compute total_production = predicted_yield * area (assume area in ha; comment this).
+     - Response:
+       - district
+       - year_used
+       - predicted_yield
+       - total_production
+
+8. `POST /predict/wheat` (AUTH REQUIRED)
+   - Same auth as rice.
+   - Request body:
+     - district: str
+     - area: float
+     - year: int (optional)
+   - Behavior:
+     - Similar row selection from df_rw.
+     - Compute engineered features if missing (Heat_Intensity_Mar, Late_Water, Fertilizer_Uptake) with rules above.
+     - Cast Year to str.
+     - Build X_row with wheat_metadata["features_numeric"] + wheat_metadata["features_categorical"].
+     - Call wheat_model.predict.
+     - Return district, year_used, predicted_yield, total_production.
+
+9. (Optional) `POST /predict/maize` and `/predict/barley` (AUTH REQUIRED)
+   - For now, let the client send all required features explicitly in JSON body, based on metadata.
+   - Just build a DataFrame from payload and call maize_model / barley_model.
+
+---
+
+### 4. Code quality requirements
+
+- Use Pydantic models for request/response.
+- Handle errors gracefully:
+  - district not found
+  - year not available
+  - missing features
+- Comment clearly where approximations/assumptions are used:
+  - Filtering 2011–2024
+  - Fertilizer assumptions post-2017
+  - MSP nearest-previous-year fallback
+- Expose FastAPI docs at `/docs`.
+
+The final output should include:
+- `main.py`
+- `db.py`
+- `auth.py`
+- Example snippets for config JSONs (districts.json, msp.json).
+
+Assume I will manually upload the CSVs and model files into the paths described above.
+Make the project runnable in Replit via:
+
+```bash
+uvicorn main:app --host 0.0.0.0 --port 8000
