@@ -1,0 +1,13 @@
+{
+  "target": "BARLEY YIELD (Kg per ha)",
+  "features_numeric": [
+    "BARLEY AREA (1000 ha)",
+    "BARLEY HARVEST PRICE (Rs per Quintal)",
+    "Rain_x_Irrigation_Barley"
+  ],
+  "features_categorical": [
+    "SOIL_TYPE_PRIMARY",
+    "Dist Name",
+    "Year"
+  ]
+}

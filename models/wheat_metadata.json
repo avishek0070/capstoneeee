@@ -1,0 +1,16 @@
+{
+  "target": "WHEAT YIELD (Kg per ha)",
+  "features_numeric": [
+    "Tmean_11",
+    "Heat_Intensity_Mar",
+    "Late_Water",
+    "Fertilizer_Uptake",
+    "NDVI_mean",
+    "TUBE WELLS AREA (1000 ha)"
+  ],
+  "features_categorical": [
+    "District",
+    "Year",
+    "Is_Sandy_Soil"
+  ]
+}

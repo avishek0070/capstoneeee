@@ -1,0 +1,13 @@
+{
+  "target": "MAIZE YIELD (Kg per ha)",
+  "features_numeric": [
+    "MAIZE AREA (1000 ha)",
+    "MAIZE HARVEST PRICE (Rs per Quintal)",
+    "Rain_x_Irrigation_Maize"
+  ],
+  "features_categorical": [
+    "SOIL_TYPE_PRIMARY",
+    "Dist Name",
+    "Year"
+  ]
+}

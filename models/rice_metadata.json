@@ -1,0 +1,9 @@
+{
+  "feature_names": [
+    "FERT_KHARIF_LAG",
+    "Tmean_7",
+    "Tmean_8",
+    "Tmean_9"
+  ],
+  "target": "RICE YIELD (Kg per ha)"
+}
