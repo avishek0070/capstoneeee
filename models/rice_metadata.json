@@ -1,9 +1,11 @@
 {
   "feature_names": [
-    "FERT_KHARIF_LAG",
+    "TOTAL KHARIF CONSUMPTION (tons)",
     "Tmean_7",
     "Tmean_8",
-    "Tmean_9"
+    "Tmean_9",
+    "JULY RAINFALL (Millimeters)",
+    "AUGUST RAINFALL (Millimeters)"
   ],
   "target": "RICE YIELD (Kg per ha)"
 }
