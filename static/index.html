@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Punjab Yield Intelligence Console</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div class="logo">
+        <span class="dot"></span>
+        <span>Punjab Yield Intelligence Console</span>
+      </div>
+      <div class="top-actions">
+        <span id="user-label" class="user-label hidden"></span>
+        <button id="logout-btn" class="btn ghost hidden">Logout</button>
+      </div>
+    </header>
+
+    <main class="main">
+      <!-- Auth card -->
+      <section id="auth-card" class="card auth-card">
+        <h2>Operator Login</h2>
+        <p class="subtitle">
+          Use the demo credentials to access the analytics workspace.
+        </p>
+
+        <div class="field">
+          <label>Username</label>
+          <input id="login-username" type="text" placeholder="admin" />
+        </div>
+        <div class="field">
+          <label>Password</label>
+          <input id="login-password" type="password" placeholder="admin123" />
+        </div>
+
+        <button id="login-btn" class="btn primary full">Enter Console</button>
+        <p class="hint">Demo creds: <code>admin / admin123</code></p>
+        <p id="login-error" class="error"></p>
+      </section>
+
+      <!-- Dashboard -->
+      <section id="dashboard" class="dashboard hidden">
+        <!-- Left: farmer profile + setup -->
+        <div class="panel panel-left card">
+          <h2>Farmer Profile</h2>
+          <p class="subtitle">
+            Capture basic farm context so the numbers are not floating in a vacuum.
+          </p>
+
+          <div class="field">
+            <label>Farmer Name</label>
+            <input id="farmer-name" type="text" placeholder="e.g. Harpreet Singh" />
+          </div>
+
+          <div class="field two-col">
+            <div>
+              <label>Operational Holding (ha)</label>
+              <input id="farmer-area" type="number" min="0" step="0.1" placeholder="e.g. 5" />
+            </div>
+            <div>
+              <label>Primary Crop</label>
+              <select id="farmer-crop">
+                <option value="rice">Rice (Kharif)</option>
+                <option value="wheat">Wheat (Rabi)</option>
+                <option value="maize">Maize</option>
+                <option value="barley">Barley</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field two-col">
+            <div>
+              <label>Irrigation Regime</label>
+              <select id="farmer-irrigation">
+                <option value="tubewell">Tubewell-dominated</option>
+                <option value="canal">Canal command</option>
+                <option value="rainfed">Rain-fed</option>
+              </select>
+            </div>
+            <div>
+              <label>Risk Appetite</label>
+              <select id="farmer-risk">
+                <option value="low">Low (stability focus)</option>
+                <option value="medium">Medium</option>
+                <option value="high">High (return-seeking)</option>
+              </select>
+            </div>
+          </div>
+
+          <button id="save-profile-btn" class="btn ghost full">
+            Save Profile Snapshot
+          </button>
+          <p id="profile-summary" class="profile-summary"></p>
+
+          <hr class="divider" />
+
+          <h2>Prediction Setup</h2>
+          <p class="subtitle">
+            Configure a crop + district scenario to run the yield and revenue stack.
+          </p>
+
+          <div class="field">
+            <label>Crop</label>
+            <div class="segmented">
+              <button data-crop="rice" class="seg-btn active">Rice (Kharif)</button>
+              <button data-crop="wheat" class="seg-btn">Wheat (Rabi)</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>District</label>
+            <select id="district-select">
+              <option value="">Loading…</option>
+            </select>
+          </div>
+
+          <div class="field two-col">
+            <div>
+              <label>Area to Simulate (ha)</label>
+              <input id="area-input" type="number" min="0" step="0.1" placeholder="e.g. 4.5" />
+            </div>
+            <div>
+              <label>Model Year (optional)</label>
+              <input id="year-input" type="number" min="2000" max="2100" placeholder="latest available" />
+            </div>
+          </div>
+
+          <button id="predict-btn" class="btn primary full">Run Yield Forecast</button>
+          <p id="predict-error" class="error"></p>
+        </div>
+
+        <!-- Right: analytics panels -->
+        <div class="panel panel-right">
+          <div class="card metrics-card">
+            <h2>Yield & Revenue Stack</h2>
+            <p class="subtitle">
+              Model output at per-hectare and total-farm scale, aligned to MSP.
+            </p>
+            <div class="metrics-grid">
+              <div class="metric">
+                <span class="label">Yield Forecast</span>
+                <span id="metric-yield" class="value">–</span>
+                <span class="unit">kg/ha</span>
+              </div>
+              <div class="metric">
+                <span class="label">Gross Output</span>
+                <span id="metric-production" class="value">–</span>
+                <span class="unit">kg</span>
+              </div>
+              <div class="metric">
+                <span class="label">Model Vintage</span>
+                <span id="metric-year" class="value">–</span>
+              </div>
+              <div class="metric">
+                <span class="label">Realisation @ MSP</span>
+                <span id="metric-msp" class="value">–</span>
+                <span class="unit">₹ / quintal</span>
+              </div>
+              <div class="metric wide">
+                <span class="label">Topline Potential</span>
+                <span id="metric-revenue" class="value big">–</span>
+              </div>
+            </div>
+          </div>
+          <div class="card msp-card">
+  <div class="card-header">
+    <div>
+      <h2>MSP Trend</h2>
+      <p class="subtitle">
+        Minimum Support Price trajectory by marketing year for key cereals.
+      </p>
+    </div>
+    <select id="msp-crop-select" class="msp-select">
+      <option value="paddy">Paddy</option>
+      <option value="wheat">Wheat</option>
+      <option value="maize">Maize</option>
+      <option value="barley">Barley</option>
+    </select>
+  </div>
+  <canvas id="msp-chart" height="140"></canvas>
+</div>
+
+          <div class="card weather-card">
+            <div class="card-header">
+              <div>
+                <h2>Short-Term Agro-Met Outlook</h2>
+                <p class="subtitle">
+                  5-day thermal and rainfall signal around the selected district.
+                </p>
+              </div>
+            </div>
+            <p id="weather-commentary" class="weather-commentary"></p>
+            <div class="table-wrapper">
+              <table id="weather-table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Tmax (°C)</th>
+                    <th>Tmin (°C)</th>
+                    <th>Rain (mm)</th>
+                    <th>Wind (m/s)</th>
+                     <th>ET₀ (mm)</th>
+                    <th>Heat Flag</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <!-- filled by JS -->
+                </tbody>
+              </table>
+            </div>
+            <canvas id="weather-chart" height="140"></canvas>
+          </div>
+
+          <div class="card fert-card">
+            <div class="card-header">
+              <div>
+                <h2>Input Intensity Trajectory (ICRISAT-16)</h2>
+                <p id="fert-assumption" class="subtitle"></p>
+              </div>
+            </div>
+            <div class="table-wrapper">
+              <table id="fert-table">
+                <thead>
+                  <tr>
+                    <th>Year</th>
+                    <th>Fertilizer Load</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <!-- filled by JS -->
+                </tbody>
+              </table>
+              <canvas id="fert-chart" height="140"></canvas>
+            </div>
+          </div>
+
+          <div class="card weed-card">
+            <div class="card-header">
+              <div>
+                <h2>Weed Identification</h2>
+                <p class="subtitle">
+                  Jump into the image-based weed scanner to classify in-field weeds for rice systems.
+                </p>
+              </div>
+              <button id="weed-open-btn" class="btn primary">
+                Open Weed Scanner
+              </button>
+            </div>
+            <p class="hint">
+              This opens your external Colab deployment in a new tab:
+              NDVI/vision-driven weed detection pipeline.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
